@@ -1,0 +1,349 @@
+/* Base Reset & Theme */
+:root {
+  --bg-page: #0f172a;
+  --bg-card: #1e293b;
+  --bg-input: #0f172a;
+  --border: #334155;
+  --text-main: #f8fafc;
+  --text-muted: #94a3b8;
+  --accent-auto: #facc15;
+  --accent-safe: #10b981;
+  --accent-blue: #3b82f6;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background-color: var(--bg-page);
+  color: var(--text-main);
+  line-height: 1.5;
+}
+
+.app-container {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 1.25rem;
+}
+
+/* Top Navigation Bar */
+.navbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1rem;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 1rem 1.5rem;
+  margin-bottom: 1.5rem;
+}
+
+.navbar h1 {
+  font-size: 1.5rem;
+  font-weight: 800;
+  color: var(--accent-auto);
+  letter-spacing: -0.02em;
+}
+
+.navbar p {
+  font-size: 0.875rem;
+  color: var(--text-muted);
+}
+
+.navbar > div:last-child span {
+  display: inline-block;
+  background-color: rgba(16, 185, 129, 0.14);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.4);
+  padding: 0.4rem 0.9rem;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+/* Two-Column Workspace */
+.main-layout {
+  display: grid;
+  grid-template-columns: 1.55fr 1fr;
+  gap: 1.5rem;
+  align-items: start;
+}
+
+.commute-hub,
+.side-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+/* Quick-Post Form */
+.quick-post-form {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 1.25rem;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.9rem;
+}
+
+.quick-post-form h2 {
+  grid-column: 1 / -1;
+  font-size: 1.1rem;
+}
+
+.quick-post-form label,
+.safe-walk-card label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: #cbd5e1;
+}
+
+select,
+input[type="text"],
+input[type="number"] {
+  background-color: var(--bg-input);
+  color: var(--text-main);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.55rem 0.75rem;
+  font-size: 0.9rem;
+  outline: none;
+}
+
+select:focus,
+input:focus {
+  border-color: var(--accent-auto);
+}
+
+.quick-post-form button[type="submit"] {
+  grid-column: 1 / -1;
+  background-color: var(--accent-auto);
+  color: #0f172a;
+  font-weight: 700;
+  font-size: 0.95rem;
+  border: none;
+  border-radius: 10px;
+  padding: 0.75rem;
+  cursor: pointer;
+  margin-top: 0.25rem;
+}
+
+.quick-post-form button[type="submit"]:hover {
+  filter: brightness(1.06);
+}
+
+/* Corridor Filter Pills */
+.corridor-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.corridor-filter button {
+  background-color: var(--bg-card);
+  color: #cbd5e1;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0.45rem 0.95rem;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.corridor-filter button:hover,
+.corridor-filter button:focus {
+  border-color: var(--accent-auto);
+  color: var(--text-main);
+}
+
+/* Squad Cards Feed */
+.squads-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.squad-card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.squad-card > div:first-child {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.squad-card > div:first-child strong {
+  color: var(--accent-auto);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.squad-card h3 {
+  font-size: 1.1rem;
+}
+
+.squad-card p {
+  font-size: 0.9rem;
+  color: #cbd5e1;
+}
+
+.squad-card > div:last-child {
+  display: flex;
+  gap: 0.6rem;
+  margin-top: 0.35rem;
+}
+
+.squad-card button {
+  padding: 0.55rem 1rem;
+  border-radius: 8px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  border: none;
+  cursor: pointer;
+}
+
+.squad-card button:first-child {
+  background-color: var(--accent-safe);
+  color: #052e16;
+}
+
+.squad-card button:last-child {
+  background-color: var(--border);
+  color: var(--text-main);
+}
+
+/* Safe-Walk Check-In Card */
+.safe-walk-card,
+.squad-chat-card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.safe-walk-card h2,
+.squad-chat-card h2 {
+  font-size: 1.1rem;
+}
+
+.safe-walk-card p {
+  font-size: 0.875rem;
+  color: #cbd5e1;
+}
+
+.timer-display {
+  font-size: 2.5rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  background-color: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0.75rem;
+  color: #34d399;
+  letter-spacing: 0.05em;
+}
+
+.safe-walk-card button {
+  background-color: var(--accent-blue);
+  color: #ffffff;
+  font-weight: 600;
+  border: none;
+  border-radius: 10px;
+  padding: 0.65rem;
+  cursor: pointer;
+}
+
+input[type="range"] {
+  width: 100%;
+  accent-color: var(--accent-safe);
+  cursor: pointer;
+  height: 1.8rem;
+}
+
+/* Live Squad Chat */
+.chat-messages {
+  background-color: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.85rem;
+  min-height: 140px;
+  max-height: 220px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.chat-messages strong {
+  color: var(--accent-auto);
+}
+
+.squad-chat-card > div:nth-of-type(2) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.squad-chat-card > div:nth-of-type(2) button {
+  background-color: var(--bg-input);
+  color: #cbd5e1;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0.3rem 0.75rem;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.squad-chat-card > div:nth-of-type(2) button:hover {
+  border-color: var(--accent-auto);
+}
+
+.squad-chat-card form {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.squad-chat-card form input {
+  flex: 1;
+}
+
+.squad-chat-card form button {
+  background-color: var(--accent-auto);
+  color: #0f172a;
+  font-weight: 700;
+  border: none;
+  border-radius: 8px;
+  padding: 0.55rem 1rem;
+  cursor: pointer;
+}
+
+/* Responsive Mobile Layout */
+@media (max-width: 860px) {
+  .main-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .quick-post-form {
+    grid-template-columns: 1fr;
+  }
+}
