@@ -153,8 +153,7 @@ Make sure you have installed:
 ### 1. Clone the Repository
 
 ```bash
-git clone https://github.com/YOUR-USERNAME/squadride.git
-
+git clone https://github.com/vaibhav-s-gh/squadride.git
 cd squadride
 ```
 
