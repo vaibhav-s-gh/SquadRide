@@ -355,7 +355,7 @@ Built with ❤️ by our hackathon team.
 | Member | Responsibility |
 |---|---|
 | Iqbal | Database Design & PostgreSQL |
-| You | Backend Development & Matching Logic |
+| Prince | Backend Development & Matching Logic |
 | Vaibhav | Frontend Development |
 | Akanksha | Frontend Development |
 
