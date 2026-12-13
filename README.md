@@ -199,7 +199,7 @@ Create a `.env` file inside the backend directory:
 
 ```env
 PORT=5000
-DATABASE_URL=postgresql://postgres:YOUR_PASSWORD@localhost:5432/squadride
+DATABASE_URL=postgresql://postgres:07860@localhost:5432/squadride
 ```
 
 Add a development script to `package.json`:
