@@ -1,13 +1,12 @@
 const express = require('express');
-const crypto = require('crypto');
+const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
 const pool = require('../config/db');
 
 const router = express.Router();
+const JWT_SECRET = process.env.JWT_SECRET || 'squadride_dev_secret';
 
-const hashPassword = (password) =>
-  crypto.createHash('sha256').update(password).digest('hex');
-
-// POST /api/auth/register — Student signup + optional emergency contact
+// POST /api/auth/register
 router.post('/register', async (req, res) => {
   const {
     full_name,
@@ -15,9 +14,9 @@ router.post('/register', async (req, res) => {
     phone,
     password,
     college_name,
-    contact_name,
+    profile_image,
+    contact_name,   // <-- 1. Add these two fields
     contact_phone,
-    relationship,
   } = req.body;
 
   if (!full_name || !email || !password) {
@@ -25,94 +24,99 @@ router.post('/register', async (req, res) => {
   }
 
   try {
-    const normalizedEmail = email.trim().toLowerCase();
-    const is_verified =
-      normalizedEmail.endsWith('.edu') ||
-      normalizedEmail.endsWith('.edu.in') ||
-      normalizedEmail.endsWith('.ac.in');
+    const existing = await pool.query('SELECT user_id FROM users WHERE email = $1', [email]);
+    if (existing.rows.length > 0) {
+      return res.status(409).json({ error: 'Email is already registered' });
+    }
 
-    const userRes = await pool.query(
-      `INSERT INTO users (full_name, email, phone, password_hash, college_name, is_verified)
+    const password_hash = await bcrypt.hash(password, 10);
+    const { rows } = await pool.query(
+      `INSERT INTO users (full_name, email, phone, password_hash, profile_image, college_name)
        VALUES ($1, $2, $3, $4, $5, $6)
-       RETURNING user_id, full_name, email, phone, college_name, is_verified, created_at`,
-      [full_name, normalizedEmail, phone || null, hashPassword(password), college_name || null, is_verified]
+       RETURNING user_id, full_name, email, phone, profile_image, college_name, is_verified, created_at`,
+      [full_name, email, phone || null, password_hash, profile_image || null, college_name || null]
     );
 
-    const user = userRes.rows[0];
+    const user = rows[0];
 
+    // <-- 2. Add this block right after `const user = rows[0];`
     if (contact_name && contact_phone) {
       await pool.query(
         `INSERT INTO trusted_contacts (user_id, contact_name, contact_phone, relationship)
-         VALUES ($1, $2, $3, $4)`,
-        [user.user_id, contact_name, contact_phone, relationship || 'Emergency Contact']
+         VALUES ($1, $2, $3, 'Trusted Contact')`,
+        [user.user_id, contact_name.trim(), contact_phone.trim()]
       );
     }
 
-    res.status(201).json({ user });
+    const token = jwt.sign({ user_id: user.user_id, email: user.email }, JWT_SECRET, {
+      expiresIn: '7d',
+    });
+
+    res.status(201).json({ user, token });
   } catch (err) {
-    res.status(400).json({ error: err.message });
+    console.error('Register error:', err.message);
+    res.status(500).json({ error: 'Failed to register user' });
   }
 });
 
-// POST /api/auth/login — Student login
+// POST /api/auth/login
 router.post('/login', async (req, res) => {
   const { email, password } = req.body;
 
   if (!email || !password) {
-    return res.status(400).json({ error: 'Email and password are required' });
+    return res.status(400).json({ error: 'email and password are required' });
   }
 
   try {
-    const result = await pool.query(
-      `SELECT user_id, full_name, email, phone, college_name, is_verified, password_hash
+    const { rows } = await pool.query(
+      `SELECT user_id, full_name, email, phone, password_hash, profile_image, college_name, is_verified
        FROM users
-       WHERE LOWER(email) = LOWER($1)`,
-      [email.trim()]
+       WHERE email = $1`,
+      [email]
     );
 
-    if (result.rows.length === 0) {
+    if (rows.length === 0) {
       return res.status(401).json({ error: 'Invalid email or password' });
     }
 
-    const user = result.rows[0];
-    const isValid =
-      user.password_hash === hashPassword(password) || user.password_hash === password;
-
-    if (!isValid) {
+    const user = rows[0];
+    const isBcryptHash = user.password_hash.startsWith('$2');
+    const isMatch = isBcryptHash
+    ? await bcrypt.compare(password, user.password_hash)
+  : password === user.password_hash;
+    if (!isMatch) {
       return res.status(401).json({ error: 'Invalid email or password' });
     }
+
+    const token = jwt.sign({ user_id: user.user_id, email: user.email }, JWT_SECRET, {
+      expiresIn: '7d',
+    });
 
     delete user.password_hash;
-
-    const contacts = await pool.query(
-      'SELECT * FROM trusted_contacts WHERE user_id = $1 ORDER BY contact_id ASC',
-      [user.user_id]
-    );
-
-    res.json({ user, trusted_contacts: contacts.rows });
+    res.json({ user, token });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    console.error('Login error:', err.message);
+    res.status(500).json({ error: 'Login failed' });
   }
 });
 
-// POST /api/auth/contacts — Add a trusted contact for Safe-Walk Relay
-router.post('/contacts', async (req, res) => {
-  const { user_id, contact_name, contact_phone, contact_email, relationship } = req.body;
-
-  if (!user_id || !contact_name || !contact_phone) {
-    return res.status(400).json({ error: 'user_id, contact_name, and contact_phone are required' });
-  }
-
+// GET /api/auth/users/:userId
+router.get('/users/:userId', async (req, res) => {
   try {
-    const result = await pool.query(
-      `INSERT INTO trusted_contacts (user_id, contact_name, contact_phone, contact_email, relationship)
-       VALUES ($1, $2, $3, $4, $5)
-       RETURNING *`,
-      [user_id, contact_name, contact_phone, contact_email || null, relationship || 'Emergency Contact']
+    const { rows } = await pool.query(
+      `SELECT user_id, full_name, email, phone, profile_image, college_name, is_verified, created_at
+       FROM users
+       WHERE user_id = $1`,
+      [req.params.userId]
     );
-    res.status(201).json(result.rows[0]);
+
+    if (rows.length === 0) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+    res.json(rows[0]);
   } catch (err) {
-    res.status(400).json({ error: err.message });
+    console.error('Fetch user error:', err.message);
+    res.status(500).json({ error: 'Failed to fetch user' });
   }
 });
 

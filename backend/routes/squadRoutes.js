@@ -3,92 +3,125 @@ const pool = require('../config/db');
 
 const router = express.Router();
 
-// GET /api/squads — List all OPEN squads with member counts
+// GET /api/squads — list OPEN squads (used by squadAPI.listOpen)
 router.get('/', async (req, res) => {
   try {
-    const result = await pool.query(`
-      SELECT s.*, COUNT(sm.user_id)::int AS member_count
-      FROM squads s
-      LEFT JOIN squad_members sm ON s.squad_id = sm.squad_id
-      WHERE s.status = 'OPEN'
-      GROUP BY s.squad_id
-      ORDER BY s.departure_time ASC
-    `);
-    res.json(result.rows);
+    const { rows } = await pool.query(
+  `SELECT s.*,
+          u.full_name AS creator_name,
+          COUNT(sm.user_id)::int AS member_count,
+          COUNT(sm.user_id)::int AS current_members
+   FROM squads s
+   LEFT JOIN users u ON s.creator_id = u.user_id
+   LEFT JOIN squad_members sm ON s.squad_id = sm.squad_id
+   WHERE s.status = 'OPEN'
+   GROUP BY s.squad_id, u.full_name
+   ORDER BY s.departure_time ASC`
+);
+    res.json(rows);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    console.error('List open squads error:', err.message);
+    res.status(500).json({ error: 'Failed to load open squads' });
   }
 });
 
-// POST /api/squads/match — Find compatible squad within +/- 10 mins or create a new one
+// POST /api/squads/match — join an OPEN squad within ±10 mins for the same sector, or create a new one
 router.post('/match', async (req, res) => {
-  const {
-    user_id,
-    origin,
-    destination_sector,
-    departure_time,
-    max_capacity = 4,
-  } = req.body;
+  const { user_id, origin, destination_sector, departure_time, max_capacity } = req.body;
 
   if (!user_id || !origin || !destination_sector) {
-    return res.status(400).json({ error: 'user_id, origin, and destination_sector are required' });
+    return res.status(400).json({
+      error: 'user_id, origin, and destination_sector are required',
+    });
   }
 
-  const targetTime = departure_time || new Date().toISOString();
+  const targetDeparture = departure_time || new Date().toISOString();
+  const client = await pool.connect();
 
   try {
-    const matchRes = await pool.query(
-      `SELECT s.*, COUNT(sm.user_id)::int AS member_count
-       FROM squads s
-       LEFT JOIN squad_members sm ON s.squad_id = sm.squad_id
-       WHERE s.status = 'OPEN'
-         AND LOWER(s.destination_sector) = LOWER($1)
-         AND ABS(EXTRACT(EPOCH FROM (s.departure_time - $2::timestamp))) <= 600
-       GROUP BY s.squad_id
-       HAVING COUNT(sm.user_id) < s.max_capacity
-       ORDER BY ABS(EXTRACT(EPOCH FROM (s.departure_time - $2::timestamp))) ASC
-       LIMIT 1`,
-      [destination_sector.trim(), targetTime]
+    await client.query('BEGIN');
+
+    // Look for an existing OPEN squad matching sector and ±10 minute window
+    const matchRes = await client.query(
+      `SELECT squad_id, max_capacity
+       FROM squads
+       WHERE status = 'OPEN'
+         AND LOWER(destination_sector) = LOWER($1)
+         AND departure_time BETWEEN ($2::timestamp - INTERVAL '10 minutes')
+                                AND ($2::timestamp + INTERVAL '10 minutes')
+       ORDER BY departure_time ASC
+       LIMIT 1
+       FOR UPDATE`,
+      [destination_sector.trim(), targetDeparture]
     );
 
-    let squad;
-    const matched = matchRes.rows.length > 0;
+    let squadId;
+    let matched = false;
 
-    if (matched) {
-      squad = matchRes.rows[0];
+    if (matchRes.rows.length > 0) {
+      // Join the matched squad
+      squadId = matchRes.rows[0].squad_id;
+      const capacity = matchRes.rows[0].max_capacity;
+      matched = true;
+
+      await client.query(
+        `INSERT INTO squad_members (squad_id, user_id)
+         VALUES ($1, $2)
+         ON CONFLICT (squad_id, user_id) DO NOTHING`,
+        [squadId, user_id]
+      );
+
+      const countRes = await client.query(
+        'SELECT COUNT(*)::int AS count FROM squad_members WHERE squad_id = $1',
+        [squadId]
+      );
+
+      if (countRes.rows[0].count >= capacity) {
+        await client.query("UPDATE squads SET status = 'FULL' WHERE squad_id = $1", [squadId]);
+      }
     } else {
-      const created = await pool.query(
+      // No match found: create a new squad and add user as first member
+      const createRes = await client.query(
         `INSERT INTO squads (creator_id, origin, destination_sector, departure_time, max_capacity)
          VALUES ($1, $2, $3, $4, $5)
-         RETURNING *`,
-        [user_id, origin.trim(), destination_sector.trim(), targetTime, max_capacity]
+         RETURNING squad_id`,
+        [user_id, origin.trim(), destination_sector.trim(), targetDeparture, max_capacity || 4]
       );
-      squad = created.rows[0];
+
+      squadId = createRes.rows[0].squad_id;
+      await client.query(
+        'INSERT INTO squad_members (squad_id, user_id) VALUES ($1, $2)',
+        [squadId, user_id]
+      );
     }
 
-    await pool.query(
-      `INSERT INTO squad_members (squad_id, user_id)
-       VALUES ($1, $2)
-       ON CONFLICT (squad_id, user_id) DO NOTHING`,
-      [squad.squad_id, user_id]
+    const squadRes = await client.query('SELECT * FROM squads WHERE squad_id = $1', [squadId]);
+    const membersRes = await client.query(
+      `SELECT sm.user_id, u.full_name, u.phone, u.profile_image, sm.joined_at, sm.arrived_safely
+       FROM squad_members sm
+       JOIN users u ON sm.user_id = u.user_id
+       WHERE sm.squad_id = $1
+       ORDER BY sm.joined_at ASC`,
+      [squadId]
     );
 
-    // Update squad status to FULL if capacity is reached
-    await pool.query(
-      `UPDATE squads
-       SET status = 'FULL'
-       WHERE squad_id = $1
-         AND (SELECT COUNT(*) FROM squad_members WHERE squad_id = $1) >= max_capacity`,
-      [squad.squad_id]
-    );
-
-    res.json({ matched, squad });
+    await client.query('COMMIT');
+    res.status(matched ? 200 : 201).json({
+      matched,
+      squad: squadRes.rows[0],
+      squad_id: squadId,
+      members: membersRes.rows,
+    });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    await client.query('ROLLBACK');
+    console.error('Match squad error:', err.message);
+    res.status(500).json({ error: 'Failed to match or create squad' });
+  } finally {
+    client.release();
   }
 });
 
-// GET /api/squads/:squadId — Get squad details, active members, and chat messages
+// GET /api/squads/:squadId — squad info, members, and chat messages (used by squadAPI.getDetails)
 router.get('/:squadId', async (req, res) => {
   const { squadId } = req.params;
 
@@ -98,62 +131,66 @@ router.get('/:squadId', async (req, res) => {
       return res.status(404).json({ error: 'Squad not found' });
     }
 
-    const membersRes = await pool.query(
-      `SELECT u.user_id, u.full_name, u.college_name, u.is_verified, sm.arrived_safely, sm.joined_at
-       FROM squad_members sm
-       JOIN users u ON sm.user_id = u.user_id
-       WHERE sm.squad_id = $1
-       ORDER BY sm.joined_at ASC`,
-      [squadId]
-    );
-
-    const messagesRes = await pool.query(
-      `SELECT m.message_id, m.message, m.sent_at, u.user_id AS sender_id, u.full_name AS sender_name
-       FROM squad_messages m
-       JOIN users u ON m.sender_id = u.user_id
-       WHERE m.squad_id = $1
-       ORDER BY m.sent_at ASC`,
-      [squadId]
-    );
+    const [membersRes, messagesRes] = await Promise.all([
+      pool.query(
+        `SELECT sm.user_id, u.full_name, u.phone, u.profile_image, sm.joined_at, sm.arrived_safely
+         FROM squad_members sm
+         JOIN users u ON sm.user_id = u.user_id
+         WHERE sm.squad_id = $1
+         ORDER BY sm.joined_at ASC`,
+        [squadId]
+      ),
+      pool.query(
+        `SELECT m.message_id, m.squad_id, m.sender_id, u.full_name AS sender_name, m.message, m.sent_at
+         FROM squad_messages m
+         JOIN users u ON m.sender_id = u.user_id
+         WHERE m.squad_id = $1
+         ORDER BY m.sent_at ASC`,
+        [squadId]
+      ),
+    ]);
 
     res.json({
-      squad: squadRes.rows[0],
+      ...squadRes.rows[0],
       members: membersRes.rows,
       messages: messagesRes.rows,
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    console.error('Squad details error:', err.message);
+    res.status(500).json({ error: 'Failed to load squad details' });
   }
 });
 
-// POST /api/squads/:squadId/messages — Post a message to squad chat
+// POST /api/squads/:squadId/messages — send chat message (used by squadAPI.sendMessage)
 router.post('/:squadId/messages', async (req, res) => {
   const { squadId } = req.params;
-  const { sender_id, message } = req.body;
+  const sender_id = req.body.sender_id || req.body.user_id;
+  const { message } = req.body;
 
-  if (!sender_id || !message) {
+  if (!sender_id || !message || !message.trim()) {
     return res.status(400).json({ error: 'sender_id and message are required' });
   }
 
   try {
-    const result = await pool.query(
-      `WITH inserted AS (
-         INSERT INTO squad_messages (squad_id, sender_id, message)
-         VALUES ($1, $2, $3)
-         RETURNING *
-       )
-       SELECT i.message_id, i.squad_id, i.sender_id, i.message, i.sent_at, u.full_name AS sender_name
-       FROM inserted i
-       JOIN users u ON i.sender_id = u.user_id`,
+    const { rows } = await pool.query(
+      `INSERT INTO squad_messages (squad_id, sender_id, message)
+       VALUES ($1, $2, $3)
+       RETURNING message_id, squad_id, sender_id, message, sent_at`,
       [squadId, sender_id, message.trim()]
     );
-    res.status(201).json(result.rows[0]);
+
+    const userRes = await pool.query('SELECT full_name FROM users WHERE user_id = $1', [sender_id]);
+    res.status(201).json({
+      ...rows[0],
+      sender_name: userRes.rows[0]?.full_name || 'Student',
+    });
   } catch (err) {
-    res.status(400).json({ error: err.message });
+    console.error('Send message error:', err.message);
+    res.status(500).json({ error: 'Failed to send message' });
   }
 });
 
-// PATCH /api/squads/:squadId/arrive — Confirm individual member's safe arrival
+// PATCH /api/squads/:squadId/arrive — confirm arrival (used by squadAPI.confirmArrival)
 router.patch('/:squadId/arrive', async (req, res) => {
   const { squadId } = req.params;
   const { user_id } = req.body;
@@ -162,16 +199,41 @@ router.patch('/:squadId/arrive', async (req, res) => {
     return res.status(400).json({ error: 'user_id is required' });
   }
 
+  const client = await pool.connect();
   try {
-    await pool.query(
+    await client.query('BEGIN');
+
+    const updateRes = await client.query(
       `UPDATE squad_members
        SET arrived_safely = TRUE
-       WHERE squad_id = $1 AND user_id = $2`,
+       WHERE squad_id = $1 AND user_id = $2
+       RETURNING *`,
       [squadId, user_id]
     );
-    res.json({ success: true });
+
+    if (updateRes.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'User is not a member of this squad' });
+    }
+
+    const pendingRes = await client.query(
+      'SELECT COUNT(*)::int AS remaining FROM squad_members WHERE squad_id = $1 AND arrived_safely = FALSE',
+      [squadId]
+    );
+
+    const squadCompleted = pendingRes.rows[0].remaining === 0;
+    if (squadCompleted) {
+      await client.query("UPDATE squads SET status = 'COMPLETED' WHERE squad_id = $1", [squadId]);
+    }
+
+    await client.query('COMMIT');
+    res.json({ member: updateRes.rows[0], squad_completed: squadCompleted });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    await client.query('ROLLBACK');
+    console.error('Confirm arrival error:', err.message);
+    res.status(500).json({ error: 'Failed to confirm arrival' });
+  } finally {
+    client.release();
   }
 });
 
